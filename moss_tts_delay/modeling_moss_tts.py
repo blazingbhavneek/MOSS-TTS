@@ -183,13 +183,19 @@ class MossTTSDelayModel(MossTTSDelayPreTrainedModel):
     AssistantMessage = AssistantMessage
     Processor = MossTTSDelayProcessor
 
-    def __init__(self, config: MossTTSDelayConfig):
+    def __init__(self, config: MossTTSDelayConfig, skip_language_model: bool = False):
         super().__init__(config)
         self.config = config
 
         config.language_config.torch_dtype = config.torch_dtype
-        
-        self.language_model = Qwen3Model(config.language_config)
+
+        if skip_language_model:
+            # Placeholder — will be replaced by load_gptq_backbone()
+            # before any forward pass. Avoids allocating full fp16 weights
+            # that would immediately be discarded.
+            self.language_model = None
+        else:
+            self.language_model = Qwen3Model(config.language_config)
 
         # Audio VQ Embeddings (Extra channels)
         # Note: input_ids[..., 0] uses Qwen's embedding. 
@@ -226,11 +232,19 @@ class MossTTSDelayModel(MossTTSDelayPreTrainedModel):
         gptq_backbone_path = kwargs.pop("gptq_backbone_path", None)
         gptq_device = kwargs.pop("gptq_device", "cuda")
 
-        model = super().from_pretrained(pretrained_model_name_or_path, *args, **kwargs)
-
         resolved_gptq_path = gptq_backbone_path
         if resolved_gptq_path is None and cls._is_gptq_model(str(pretrained_model_name_or_path)):
             resolved_gptq_path = str(pretrained_model_name_or_path)
+
+        if resolved_gptq_path is not None:
+            kwargs.setdefault("low_cpu_mem_usage", True)
+            kwargs.setdefault("ignore_mismatched_sizes", True)
+            kwargs.setdefault("_fast_init", True)
+            # Pass via model_kwargs so __init__ skips allocating the full Qwen3Model
+            # that would immediately be discarded by load_gptq_backbone()
+            kwargs.setdefault("skip_language_model", True)
+
+        model = super().from_pretrained(pretrained_model_name_or_path, *args, **kwargs)
 
         if resolved_gptq_path is not None:
             model.load_gptq_backbone(resolved_gptq_path, device=gptq_device)
@@ -240,17 +254,36 @@ class MossTTSDelayModel(MossTTSDelayPreTrainedModel):
         return model
 
     def load_gptq_backbone(self, gptq_model_path: str, device: str = "cuda", **gptq_kwargs):
-        import gc
+        import gc, json, tempfile, shutil
+        from pathlib import Path
         try:
             from gptqmodel import GPTQModel
         except ImportError:
             raise ImportError("pip install gptqmodel")
 
-        gptq_kwargs.setdefault("torch_dtype", torch.float16)
-        print(f"[MossTTS] Loading GPTQ backbone from {gptq_model_path} ...")
-        gptq_causal_lm = GPTQModel.from_quantized(gptq_model_path, device=device, **gptq_kwargs)
+        gptq_model_path = Path(gptq_model_path)
+        with open(gptq_model_path / "config.json") as f:
+            raw_cfg = json.load(f)
 
-        del self.language_model
+        lang_cfg = raw_cfg.get("language_config", raw_cfg).copy()
+        lang_cfg["architectures"] = ["Qwen3ForCausalLM"]
+        lang_cfg.pop("auto_map", None)
+
+        tmp_dir = Path(tempfile.mkdtemp(prefix="moss_gptq_"))
+        try:
+            for p in gptq_model_path.iterdir():
+                if p.name != "config.json":
+                    (tmp_dir / p.name).symlink_to(p.resolve())
+            with open(tmp_dir / "config.json", "w") as f:
+                json.dump(lang_cfg, f)
+
+            gptq_kwargs.setdefault("torch_dtype", torch.float16)
+            gptq_kwargs.setdefault("trust_remote_code", False)
+            print(f"[MossTTS] Loading GPTQ backbone from {gptq_model_path} ...")
+            gptq_causal_lm = GPTQModel.from_quantized(str(tmp_dir), device=device, **gptq_kwargs)
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
         gc.collect()
         self.language_model = _GPTQBackboneWrapper(gptq_causal_lm)
         torch.cuda.empty_cache()
