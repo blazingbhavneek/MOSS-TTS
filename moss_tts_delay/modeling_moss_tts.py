@@ -48,6 +48,28 @@ logger = logging.get_logger(__name__)
 
 _CONFIG_FOR_DOC = "MossTTSDelayConfig"
 
+class _GPTQBackboneWrapper(nn.Module):
+    def __init__(self, gptq_causal_lm: nn.Module):
+        super().__init__()
+        self.gptq_causal_lm = gptq_causal_lm
+
+    def get_input_embeddings(self):
+        inner = self.gptq_causal_lm
+        if hasattr(inner, "model"):
+            inner = inner.model
+        return inner.model.embed_tokens
+
+    def set_input_embeddings(self, value):
+        inner = self.gptq_causal_lm
+        if hasattr(inner, "model"):
+            inner = inner.model
+        inner.model.embed_tokens = value
+
+    def forward(self, **kwargs):
+        inner = self.gptq_causal_lm
+        if hasattr(inner, "model"):
+            inner = inner.model
+        return inner.model(**kwargs)
 
 @dataclass
 class MossTTSDelayOutputWithPast(ModelOutput):
@@ -192,6 +214,48 @@ class MossTTSDelayModel(MossTTSDelayPreTrainedModel):
 
         # Initialize weights and apply final processing
         self.post_init()
+
+    @staticmethod
+    def _is_gptq_model(path: str) -> bool:
+        """Detect GPTQ quantized backbone by presence of quantize_config.json."""
+        from pathlib import Path
+        return (Path(path) / "quantize_config.json").exists()
+
+    @classmethod
+    def from_pretrained(cls, pretrained_model_name_or_path, *args, **kwargs):
+        gptq_backbone_path = kwargs.pop("gptq_backbone_path", None)
+        gptq_device = kwargs.pop("gptq_device", "cuda")
+
+        model = super().from_pretrained(pretrained_model_name_or_path, *args, **kwargs)
+
+        resolved_gptq_path = gptq_backbone_path
+        if resolved_gptq_path is None and cls._is_gptq_model(str(pretrained_model_name_or_path)):
+            resolved_gptq_path = str(pretrained_model_name_or_path)
+
+        if resolved_gptq_path is not None:
+            model.load_gptq_backbone(resolved_gptq_path, device=gptq_device)
+            model.emb_ext  = model.emb_ext.to(device=gptq_device)
+            model.lm_heads = model.lm_heads.to(device=gptq_device)
+
+        return model
+
+    def load_gptq_backbone(self, gptq_model_path: str, device: str = "cuda", **gptq_kwargs):
+        import gc
+        try:
+            from gptqmodel import GPTQModel
+        except ImportError:
+            raise ImportError("pip install gptqmodel")
+
+        gptq_kwargs.setdefault("torch_dtype", torch.float16)
+        print(f"[MossTTS] Loading GPTQ backbone from {gptq_model_path} ...")
+        gptq_causal_lm = GPTQModel.from_quantized(gptq_model_path, device=device, **gptq_kwargs)
+
+        del self.language_model
+        gc.collect()
+        self.language_model = _GPTQBackboneWrapper(gptq_causal_lm)
+        torch.cuda.empty_cache()
+        print("[MossTTS] GPTQ backbone loaded ✓")
+        return self
 
     def get_input_embeddings(self, input_ids: torch.LongTensor) -> torch.Tensor:
         """

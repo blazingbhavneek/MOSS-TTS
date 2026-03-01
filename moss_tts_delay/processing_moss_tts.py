@@ -195,7 +195,8 @@ class MossTTSDelayProcessor(ProcessorMixin):
         trust_remote_code = kwargs.pop("trust_remote_code", True)
         kwargs.pop("_from_auto", None)
 
-        audio_tokenizer_name_or_path = kwargs.pop(
+        preloaded_audio_tokenizer = kwargs.pop("_preloaded_audio_tokenizer", None)
+        audio_tokenizer_path = kwargs.pop(
             "codec_path", "OpenMOSS-Team/MOSS-Audio-Tokenizer"
         )
 
@@ -215,11 +216,11 @@ class MossTTSDelayProcessor(ProcessorMixin):
             trust_remote_code=trust_remote_code,
             **kwargs,
         )
-        audio_tokenizer = AutoModel.from_pretrained(
-            audio_tokenizer_name_or_path,
-            trust_remote_code=trust_remote_code,
-            **kwargs,
-        )
+
+        if preloaded_audio_tokenizer is not None:
+            audio_tokenizer = preloaded_audio_tokenizer
+        else:
+            audio_tokenizer = cls._load_audio_tokenizer(audio_tokenizer_path)
 
         return cls(
             tokenizer=tokenizer,
@@ -227,6 +228,53 @@ class MossTTSDelayProcessor(ProcessorMixin):
             model_config=model_config,
             **kwargs,
         )
+
+    @staticmethod
+    def _is_quantized_audio_tokenizer(path: str) -> bool:
+        """Detect our custom FP16/FP32 split shards by shard_dtype_map in index metadata."""
+        import json
+        index_path = Path(path) / "model.safetensors.index.json"
+        if not index_path.exists():
+            return False
+        try:
+            with open(index_path) as f:
+                index = json.load(f)
+            return "shard_dtype_map" in index.get("metadata", {})
+        except Exception:
+            return False
+
+    @staticmethod
+    def _load_audio_tokenizer(path: str):
+        """Auto-detect and load audio tokenizer — quantized split-shard or vanilla."""
+        import json
+        from pathlib import Path
+
+        if MossTTSDelayProcessor._is_quantized_audio_tokenizer(path):
+            print(f"[AudioTokenizer] Detected quantized (FP16/FP32 split) at {path}")
+            audio_tokenizer = AutoModel.from_pretrained(
+                path, trust_remote_code=True, torch_dtype=torch.float16,
+            )
+            index_path = Path(path) / "model.safetensors.index.json"
+            with open(index_path) as f:
+                index = json.load(f)
+            shard_dtype_map = index["metadata"]["shard_dtype_map"]
+            quantizer_shard = next(
+                (shard for shard, dtype in shard_dtype_map.items() if dtype == "float32"),
+                None,
+            )
+            if quantizer_shard:
+                print(f"[AudioTokenizer] Restoring quantizer to float32 (from {quantizer_shard})")
+                audio_tokenizer.quantizer = audio_tokenizer.quantizer.to(torch.float32)
+                if hasattr(audio_tokenizer, 'decoder'):
+                    audio_tokenizer.decoder = audio_tokenizer.decoder.to(torch.float32)
+                if hasattr(audio_tokenizer, 'encoder'):
+                    audio_tokenizer.encoder = audio_tokenizer.encoder.to(torch.float32)
+            return audio_tokenizer
+        else:
+            print(f"[AudioTokenizer] Loading vanilla (float16) from {path}")
+            return AutoModel.from_pretrained(
+                path, trust_remote_code=True, torch_dtype=torch.float16,
+            )
 
     def __call__(self, *args, **kwargs) -> BatchFeature:
         conversations = args[0] if len(args) > 0 else kwargs.pop("conversations")
