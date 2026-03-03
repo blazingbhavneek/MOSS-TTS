@@ -7,8 +7,8 @@ from moss_tts_delay.modeling_moss_tts import MossTTSDelayModel
 from moss_tts_delay.processing_moss_tts import MossTTSDelayProcessor
 
 LANG = "en"
-MERGED_PATH = "OpenMOSS-Team/MOSS-TTS-GPTQ"
-AUDIO_TOK_PATH = "OpenMOSS-Team/MOSS-Audio-Tokenizer-FP16"
+MERGED_PATH = "blazingbhavneek/MOSS-TTS-GPTQ"
+AUDIO_TOK_PATH = "blazingbhavneek/MOSS-Audio-Tokenizer-FP16"
 EVAL_META = "seed-tts-eval/data/" + LANG + "/meta.lst"
 EVAL_DATA_DIR = Path("seed-tts-eval/data/" + LANG)
 OUTPUT_DIR = Path("eval_outputs/" + LANG)

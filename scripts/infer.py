@@ -11,8 +11,8 @@ torch.backends.cuda.enable_mem_efficient_sdp(False)
 torch.backends.cuda.enable_math_sdp(True)
 
 
-MERGED_PATH = "OpenMOSS-Team/MOSS-TTS-GPTQ-Merged"
-AUDIO_TOK_PATH = "OpenMOSS-Team/MOSS-Audio-Tokenizer-FP16"
+MERGED_PATH = "blazingbhavneek/MOSS-TTS-GPTQ-Merged"
+AUDIO_TOK_PATH = "blazingbhavneek/MOSS-Audio-Tokenizer-FP16"
 
 device = "cuda" if torch.cuda.is_available() else "cpu"
 

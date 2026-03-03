@@ -37,7 +37,7 @@ A `requirements.txt` is provided in this directory with a known-working set of d
 pip install -r scripts/requirements.txt
 ```
 
-**Requirements:** a merged GPTQ repo at `OpenMOSS-Team/MOSS-TTS-GPTQ-Merged` and the audio tokenizer at `OpenMOSS-Team/MOSS-Audio-Tokenizer-FP16` (local paths or HuggingFace model IDs). Edit the `MERGED_PATH` and `AUDIO_TOK_PATH` constants at the top of the file to override.
+**Requirements:** a merged GPTQ repo at `blazingbhavneek/MOSS-TTS-GPTQ-Merged` and the audio tokenizer at `blazingbhavneek/MOSS-Audio-Tokenizer-FP16` (local paths or HuggingFace model IDs). Edit the `MERGED_PATH` and `AUDIO_TOK_PATH` constants at the top of the file to override.
 
 ---
 
@@ -137,7 +137,7 @@ pip install gptqmodel
 
 ```bash
 python scripts/quant/quant_backbone.py \
-    --model_path  /path/to/OpenMOSS-Team/MOSS-TTS \
+    --model_path  /path/to/blazingbhavneek/MOSS-TTS \
     --output_path /path/to/MOSS-TTS-Backbone-GPTQ \
     --bits 4 \
     --group_size 128 \
@@ -165,7 +165,7 @@ python scripts/quant/quant_backbone.py \
 
 ```bash
 python scripts/quant/merge_backbone.py \
-    --moss_path   /path/to/OpenMOSS-Team/MOSS-TTS \
+    --moss_path   /path/to/blazingbhavneek/MOSS-TTS \
     --gptq_path   /path/to/MOSS-TTS-Backbone-GPTQ \
     --output_path /path/to/MOSS-TTS-GPTQ
 ```
@@ -176,7 +176,7 @@ python scripts/quant/merge_backbone.py \
 
 ```bash
 python scripts/quant/quant_tokenizer.py \
-    --model-path /path/to/OpenMOSS-Team/MOSS-Audio-Tokenizer
+    --model-path /path/to/blazingbhavneek/MOSS-Audio-Tokenizer
 ```
 
 The quantized tokenizer is saved to `<parent>/<model-name>-FP16/` next to the source directory.

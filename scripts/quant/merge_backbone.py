@@ -8,8 +8,8 @@ load directly (it auto-detects the GPTQ backbone via quantize_config.json).
 Usage
 -----
 python merge_backbone.py \
-    --moss_path   /path/to/OpenMOSS-Team/MOSS-TTS \
-    --gptq_path   /path/to/OpenMOSS-Team/MOSS-TTS-Backbone-GPTQ \
+    --moss_path   /path/to/blazingbhavneek/MOSS-TTS \
+    --gptq_path   /path/to/blazingbhavneek/MOSS-TTS-Backbone-GPTQ \
     --output_path /path/to/MOSS-TTS-GPTQ
 
 """
